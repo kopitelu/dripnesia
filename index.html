@@ -1645,7 +1645,16 @@ function buildRecipe(){
 
   // RECIPE-SPECIFIC TIMING: curated presets carry their own bloom/pour timing template;
   // custom/manual recipes fall back to a sensible generic pacing (handled inside buildTable).
-  const timing = styleObj && styleObj.timing ? styleObj.timing : null;
+  let timing = styleObj && styleObj.timing ? styleObj.timing : null;
+  // ADAPTIVE POURING V2 (experimental R&D candidate, not yet validated by physical brewing): ONLY the Cone
+  // Dripper Recommended HOT preset picks its pour timing from the current dose. Water targets, ratio and cumulative
+  // amounts are untouched (they come from pourTargets above); every other preset/category keeps its own timing.
+  let adaptiveTiming = null;
+  if(styleObj && styleObj.key==='recommended' && state.brewer==='cone' && !isIced && brewer.family==='pourover'){
+    const prof = adaptiveConeProfile(dose);
+    timing = prof.timing;
+    adaptiveTiming = { label: prof.label };
+  }
 
   // HOT/ICED YIELD MATH: distinguishes total water from what you actually get to drink.
   // RETENTION_PER_GRAM and ICE_MELT_ASSUMED are home-brewing rules of thumb, not lab-measured
@@ -1678,7 +1687,20 @@ function buildRecipe(){
     brewTime = fmtTime(pourEndSec + ddLo) + '–' + fmtTime(pourEndSec + ddHi);
   }
 
-  return { brewer, name, dose, ratio, ratioHotDisplay, ratioTotalDisplay, totalWater, hotWater, iceGrams, retention, estYield, iceMeltPct: Math.round(ICE_MELT_ASSUMED*100), temp, tempRef: styleObj ? null : getTempRef(state.brewer), grind, bloomWater, autoBloom, bloomMax, table: built.rows, pourEndTime: built.pourEndTime, timeline: built.timeline, timing, icePlacement: state.icePlacement, isIced, pourCount: pourPlan?pourPlan.length:null, pourPlan, pourLeftBefore, pourMaxAllowed, brewTime, tips, recipeReason, isCustom: !styleObj };
+  return { brewer, name, dose, ratio, ratioHotDisplay, ratioTotalDisplay, totalWater, hotWater, iceGrams, retention, estYield, iceMeltPct: Math.round(ICE_MELT_ASSUMED*100), temp, tempRef: styleObj ? null : getTempRef(state.brewer), grind, bloomWater, autoBloom, bloomMax, table: built.rows, pourEndTime: built.pourEndTime, timeline: built.timeline, timing, icePlacement: state.icePlacement, isIced, pourCount: pourPlan?pourPlan.length:null, pourPlan, pourLeftBefore, pourMaxAllowed, brewTime, tips, recipeReason, isCustom: !styleObj, adaptiveTiming };
+}
+
+/* ============ ADAPTIVE POURING V2 (Cone Recommended, Hot) ============
+   Profile is chosen from the current dose. Boundaries are half-open so every dose (including fractional ones such as
+   12.5 or 16.5, and values outside 10-20) maps to exactly one profile with no gap: dose < 13 -> 10-12 g profile,
+   13 <= dose < 17 -> 13-16 g profile, dose >= 17 -> 17-20 g profile.
+   Pour starts (start-to-start): 10-12 g 00:00/00:35/01:15 · 13-16 g 00:00/00:40/01:25 · 17-20 g 00:00/00:45/01:35.
+   Timing is recommended guidance only; Dripnesia cannot detect actual drain completion without a connected scale. */
+function adaptiveConeProfile(dose){
+  const d = Number(dose);
+  if(d < 13)  return { id:'small',  label:'10–12 g', timing:{ bloomPourSec:10, bloomRestSec:25, pourSec:[25,20], gapSec:[15] } };
+  if(d < 17)  return { id:'medium', label:'13–16 g', timing:{ bloomPourSec:10, bloomRestSec:30, pourSec:[30,25], gapSec:[15] } };
+  return        { id:'large',  label:'17–20 g', timing:{ bloomPourSec:10, bloomRestSec:35, pourSec:[35,30], gapSec:[15] } };
 }
 
 /* ============ BREWER'S COLLECTION — RECIPE COMPUTE ============
@@ -2112,6 +2134,7 @@ function renderSheet(r){
       <div class="sr-item"><div class="sr-label">Estimasi total (sampai menetes)</div><div class="sr-value">${r.brewTime}</div></div>
     </div>
     <div class="hint-box" style="margin-top:-6px;">Waktu di atas titik awal perkiraan, bukan patokan pasti — air masih perlu waktu untuk menetes sampai habis setelah tuangan terakhir.</div>
+    ${r.adaptiveTiming ? `<div class="hint-box" style="margin-top:-6px;">Jadwal tuang adaptif (eksperimental): profil ${r.adaptiveTiming.label} dipilih otomatis dari dosis. Ini panduan rekomendasi yang belum divalidasi lewat uji seduh fisik, bukan hasil pasti. Tuangan terakhir selesai sekitar ${r.pourEndTime}; "Estimasi total" di atas adalah perkiraan sampai air habis menetes — Dripnesia tidak bisa mendeteksi air habis tanpa timbangan, jadi cek sendiri.</div>` : ''}
 
     <table class="brewtable">
       <thead><tr><th>Step</th><th>Time</th><th>Add</th><th>Total</th></tr></thead>
